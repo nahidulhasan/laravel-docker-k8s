@@ -1,144 +1,262 @@
+# Laravel on Docker and Kubernetes
 
+A sample Laravel application with user authentication, packaged as a Docker image and deployed to Kubernetes with Minikube.
 
-# Laravel-docker-kubernetes
+Use it to learn the full path from source code to a running cluster: **build → test → push to Docker Hub → deploy**.
 
-Laravel 13, PHP 8.4 and MySQL 8.4.
+![Laravel](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
+![PHP](https://img.shields.io/badge/PHP-8.4-777BB4?logo=php&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-Minikube-326CE5?logo=kubernetes&logoColor=white)
 
-From here you will be able to know that how you will run your  Laravel project using Docker and how you will deploy using Kubernetes(minikube) 
+## Contents
 
-### Run the project using docker
+- [Features](#features)
+- [Architecture](#architecture)
+- [Prerequisites](#prerequisites)
+- [Quick start with Docker Compose](#quick-start-with-docker-compose)
+- [Deploy to Kubernetes](#deploy-to-kubernetes)
+- [Publish your own image](#publish-your-own-image)
+- [Running the tests](#running-the-tests)
+- [Configuration](#configuration)
+- [Project structure](#project-structure)
+- [Troubleshooting](#troubleshooting)
+- [Before using this in production](#before-using-this-in-production)
 
-``` 
-Clone the project
- ```
- 
- Now run the following command from your terminal one by one. Running the commands be sure that you have installed docker.You will get install instructions from this
- [link](https://docs.docker.com/)
+## Features
+
+- User registration, login and logout
+- "Remember me" and login rate limiting (5 failed attempts)
+- Password reset (emails are written to the log by default)
+- Dashboard with account details and the number of registered users
+- Database migrations that run automatically on startup
+- Automated feature tests
+
+## Architecture
+
+The application image runs Nginx and PHP-FPM together. MySQL runs separately.
+
+```mermaid
+flowchart LR
+    Browser -->|HTTP| Service
+
+    subgraph app [App container]
+        Service[Nginx :80] --> PHP[PHP-FPM / Laravel]
+    end
+
+    PHP -->|3306| MySQL[(MySQL 8.4)]
+    Migrate[Migration step] -->|runs before the app| MySQL
+```
+
+| | Docker Compose | Kubernetes |
+|---|---|---|
+| App | `app` service | `laravel` Deployment |
+| Database | `database` service | `laravel-mysql` Deployment |
+| Migrations | `migrate` service | `migrate` init container |
+| Settings | `deploy/compose.env` | `deploy/app/secret.yml` |
+| Database storage | `mysql84-data` volume | `mysql84-pv-claim` volume claim |
+
+## Prerequisites
+
+| Tool | Needed for |
+|---|---|
+| [Docker](https://docs.docker.com/get-docker/) with Compose v2 | Everything |
+| [Minikube](https://minikube.sigs.k8s.io/docs/start/) | Kubernetes deployment |
+| [Docker Hub](https://hub.docker.com/) account | Publishing your own image |
+
+You don't need PHP, Composer or MySQL installed on your machine.
+
+## Quick start with Docker Compose
 
 ```sh
+git clone https://github.com/nahidulhasan/laravel-docker-k8s.git
+cd laravel-docker-k8s
 docker compose up -d --build
-
 ```
 
-This starts MySQL, creates the database tables and then starts the app.
+Open **http://localhost:8083**, click **Register**, and you'll land on your dashboard.
 
-Now browse project 
+The first start takes a few minutes while images download and MySQL initialises.
 
- ```
- http://localhost:8083/
-```
+### Everyday commands
 
-Register a new account and you will land on your dashboard.
+| Task | Command |
+|---|---|
+| Apply code changes | `docker compose up -d --build` |
+| View application logs | `docker compose logs -f app` |
+| Run an Artisan command | `docker compose exec app php artisan route:list` |
+| Open a MySQL shell | `docker compose exec database mysql -uroot -p laravel` |
+| Stop (keeps your data) | `docker compose down` |
+| Stop and delete the database | `docker compose down -v` |
 
-To run the tests:
+The code is copied into the image, so rebuild after every change.
+
+MySQL is also reachable from your machine on port `33065`.
+
+## Deploy to Kubernetes
+
+These steps use the prebuilt image [`nahid35/laravel:v6`](https://hub.docker.com/r/nahid35/laravel). Run them from the project folder.
+
+**1. Start Minikube**
 
 ```sh
-docker build . -f ./deploy/dockerfile --target test -t laravel:test
+minikube start
+alias kubectl="minikube kubectl --"   # skip if you already have kubectl
+```
+
+**2. Deploy the database**
+
+```sh
+kubectl apply -f mysql-deployment.yaml
+```
+
+**3. Deploy the application**
+
+```sh
+kubectl apply -f deploy/app/secret.yml
+kubectl apply -f deploy/app/deploy.yml
+kubectl apply -f deploy/app/service.yml
+```
+
+**4. Wait until it's ready**
+
+```sh
+kubectl rollout status deploy/laravel-mysql
+kubectl rollout status deploy/laravel
+```
+
+**5. Open the app**
+
+```sh
+minikube service laravel-api
+```
+
+This opens the app in your browser. Add `--url` to print the address instead.
+
+> The service type is `LoadBalancer`, so `kubectl get svc` shows `EXTERNAL-IP` as `<pending>` on Minikube. This is expected.
+
+### Useful commands
+
+| Task | Command |
+|---|---|
+| List pods | `kubectl get pods` |
+| View application logs | `kubectl logs -f deploy/laravel` |
+| View migration logs | `kubectl logs deploy/laravel -c migrate` |
+| Restart the app | `kubectl rollout restart deploy/laravel` |
+| Roll back the last release | `kubectl rollout undo deploy/laravel` |
+| Open the Kubernetes dashboard | `minikube dashboard` |
+
+### Remove everything
+
+This also deletes the database.
+
+```sh
+kubectl delete -f deploy/app/service.yml -f deploy/app/deploy.yml -f deploy/app/secret.yml -f mysql-deployment.yaml
+```
+
+## Publish your own image
+
+Replace `YOUR_ID` with your Docker Hub username and `v7` with your new version.
+
+**1. Build and push**
+
+```sh
+docker login
+docker build . -f deploy/dockerfile -t YOUR_ID/laravel:v7
+docker push YOUR_ID/laravel:v7
+```
+
+**2. Point Kubernetes at it**
+
+In `deploy/app/deploy.yml`, update **both** `image:` lines (the `migrate` init container and the app):
+
+```yaml
+image: docker.io/YOUR_ID/laravel:v7
+```
+
+**3. Release**
+
+```sh
+kubectl apply -f deploy/app/deploy.yml
+kubectl rollout status deploy/laravel
+```
+
+> Always use a new tag for a new version. Kubernetes may keep using its cached copy if you reuse one.
+
+**Testing without pushing:** load the image straight into Minikube, then do steps 2 and 3.
+
+```sh
+minikube image load YOUR_ID/laravel:v7
+```
+
+## Running the tests
+
+```sh
+docker build . -f deploy/dockerfile --target test -t laravel:test
 docker run --rm laravel:test
 ```
- 
-### Deploy the project using Kubernetes
 
-At first build image running the command:
+The tests use an in-memory SQLite database, so MySQL doesn't need to be running.
 
-```sh
-docker build . -f ./deploy/dockerfile -t laravel:v6
+## Configuration
 
-```
+Settings are ordinary Laravel environment variables, mounted into the container as a `.env` file.
 
-Now login in docker hub. Running the command be sure that you have created an account in docker hub. If not go to the 
-[link](https://hub.docker.com/) and create account.
+- **Docker Compose:** edit `deploy/compose.env`, then run `docker compose restart app`.
+- **Kubernetes:** edit `deploy/app/secret.yml`, then run:
 
- ```
- docker login
- ```
+  ```sh
+  kubectl apply -f deploy/app/secret.yml
+  kubectl rollout restart deploy/laravel
+  ```
 
-Now run the following command for Pushing image in docker registry.In the command nahid35 is my docker id and laravel is repository name and v6 is tag name.
-Modify command according to your docker id, repository name and tag name.
+| Variable | Purpose |
+|---|---|
+| `APP_NAME` | Name shown in the navigation bar |
+| `APP_KEY` | Encryption key |
+| `APP_DEBUG` | Set to `true` to see detailed errors |
+| `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Database connection |
+| `MAIL_MAILER` | `log` by default; set to `smtp` and add `MAIL_*` settings to send real email |
 
-```
-docker tag laravel:v6 docker.io/nahid35/laravel:v6
-```
+If you change the database password, change it in the database definition too: `docker-compose.yml`, or `mysql-deployment.yaml` for Kubernetes. MySQL only reads it when the database is first created.
 
-```
-docker push docker.io/nahid35/laravel:v6
-```
-
-Now run minikube. Running the commands be sure that you have installed minikube.
-If not installed, you can get install instructions from this [link](https://kubernetes.io/docs/tasks/tools/install-minikube/)
+## Project structure
 
 ```
-minikube start
+.
+├── app/                    # Controllers and models
+├── database/migrations/    # Database tables
+├── resources/views/        # Blade templates
+├── routes/web.php          # Routes
+├── tests/Feature/          # Feature tests
+├── deploy/
+│   ├── dockerfile          # Application image (test and production stages)
+│   ├── deploy.conf         # Nginx configuration
+│   ├── run                 # Container startup script
+│   ├── compose.env         # Settings for Docker Compose
+│   └── app/                # Kubernetes Deployment, Service and Secret
+├── docker-compose.yml      # Local environment
+└── mysql-deployment.yaml   # MySQL on Kubernetes
 ```
 
-Now run the following commands for deploying App from your project directory :
+## Troubleshooting
 
-```
-alias kubectl="minikube kubectl --"
+| Problem | What to do |
+|---|---|
+| Port `8083` or `33065` is already in use | Change the left-hand number under `ports:` in `docker-compose.yml` |
+| Pod shows `ImagePullBackOff` | Check the image name and tag in `deploy/app/deploy.yml`, and that you pushed it. For a private repository, create a pull secret named `regsecret` |
+| Pod stays in `Init:0/1` | It's waiting for the database. Check `kubectl get pods` and `kubectl logs deploy/laravel -c migrate` |
+| Error 500 | Check the logs. Set `APP_DEBUG=true` temporarily for details |
+| Password reset email never arrives | Expected with `MAIL_MAILER=log`. Find the reset link in the application logs |
 
-kubectl apply -f mysql-deployment.yaml
+## Before using this in production
 
-kubectl apply -f deploy/app/secret.yml
+This is a learning project. At a minimum:
 
-kubectl apply -f deploy/app/deploy.yml
-
-kubectl apply -f deploy/app/service.yml
-``` 
-
-Now run the following commands to see minikube dashboard:
-
-```
-minikube dashboard
-```
-
-You will get this url :
-
-```
-http://192.168.99.100:30000/#!/overview?namespace=default
-```
-
-
-``` 
-kubectl get svc
-```
-
-Running above command you will get following information:
-
-
-NAME     |     TYPE      |     CLUSTER-IP  |  EXTERNAL-IP   |  PORT(S)   |     AGE
----------|---------------|-----------------|----------------|------------|----------
-kubernetes  |  ClusterIP  |    10.0.0.1   |  <none>      |  443/TCP      |  27d
-laravel-api  | LoadBalancer  | 10.0.0.11  |  <pending>   |  80:32676/TCP  |  4m
-
-
-``` 
-minikube service list
-```
-
-Running above command you will get following information:
-
-
-|      NAMESPACE       |           NAME            |   TARGET PORT   |            URL            |
-|----------------------|---------------------------|-----------------|---------------------------|
-| default              | kubernetes                | No node port    |
-| default              | laravel-api               | pat-api-port/80 | http://192.168.49.2:31223 |
-| kube-system          | kube-dns                  | No node port    |
-| kube-system          | metrics-server            | No node port    |
-| kubernetes-dashboard | dashboard-metrics-scraper | No node port    |
-| kubernetes-dashboard | kubernetes-dashboard      | No node port    |
-
-
-Now you can browse your project using following url :
- 
-
-```
- http://192.168.49.2:31223
-``` 
-
-### Extra Note :
-
-> - If you want to use different database or different port etc, You have to change in the docker-compose.yml file.
-
-> - The app settings for Kubernetes are in `deploy/app/secret.yml`, and for Docker Compose in `deploy/compose.env`. After editing `secret.yml`, apply it again and run `kubectl rollout restart deploy/laravel`.
-
-> - The passwords and `APP_KEY` in this repository are sample values. Change them before using this anywhere real.
+- Replace the database password and `APP_KEY`. The values in this repository are public.
+- Keep real secrets out of Git.
+- Don't connect the application to MySQL as `root`.
+- Put HTTPS in front of the app.
+- Keep `APP_DEBUG=false`.
+- Configure a real mail service.
