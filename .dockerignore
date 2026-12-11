@@ -15,3 +15,5 @@ storage/logs/*.log
 vendor
 node_modules
 deploy/compose.env
+bootstrap/cache/*.php
+.phpunit.result.cache
