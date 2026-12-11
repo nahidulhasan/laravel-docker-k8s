@@ -14,20 +14,25 @@ Clone the project
  [link](https://docs.docker.com/)
 
 ```sh
-docker-compose build
+docker compose up -d --build
 
 ```
 
-
-```sh
-docker-compose up -d
-
-```
+This starts MySQL, creates the database tables and then starts the app.
 
 Now browse project 
 
  ```
  http://localhost:8083/
+```
+
+Register a new account and you will land on your dashboard.
+
+To run the tests:
+
+```sh
+docker build . -f ./deploy/dockerfile --target test -t laravel:test
+docker run --rm laravel:test
 ```
  
 ### Deploy the project using Kubernetes
@@ -35,7 +40,7 @@ Now browse project
 At first build image running the command:
 
 ```sh
-docker build . -f ./deploy/dockerfile -t laravel:v4
+docker build . -f ./deploy/dockerfile -t laravel:v5
 
 ```
 
@@ -46,15 +51,15 @@ Now login in docker hub. Running the command be sure that you have created an ac
  docker login
  ```
 
-Now run the following command for Pushing image in docker registry.In the command nahid35 is my docker id and laravel is repository name and v4 is tag name.
+Now run the following command for Pushing image in docker registry.In the command nahid35 is my docker id and laravel is repository name and v5 is tag name.
 Modify command according to your docker id, repository name and tag name.
 
 ```
-docker tag laravel:v4 docker.io/nahid35/laravel:v4
+docker tag laravel:v5 docker.io/nahid35/laravel:v5
 ```
 
 ```
-docker push docker.io/nahid35/laravel:v4
+docker push docker.io/nahid35/laravel:v5
 ```
 
 Now run minikube. Running the commands be sure that you have installed minikube.
@@ -68,6 +73,8 @@ Now run the following commands for deploying App from your project directory :
 
 ```
 alias kubectl="minikube kubectl --"
+
+kubectl apply -f mysql-deployment.yaml
 
 kubectl apply -f deploy/app/secret.yml
 
@@ -130,12 +137,6 @@ Now you can browse your project using following url :
 
 > - If you want to use different database or different port etc, You have to change in the docker-compose.yml file.
 
-> - If you modify .env file, You have to run following command:
+> - The app settings for Kubernetes are in `deploy/app/secret.yml`, and for Docker Compose in `deploy/compose.env`. After editing `secret.yml`, apply it again and run `kubectl rollout restart deploy/laravel`.
 
-```  
-     base64 -b -i deploy/env/.env
-```
-
-> - Running the command you will get base 64 encoded string. Put the string in deploy\app\secret.yml. And then run the commands for deploying.
-
-
+> - The passwords and `APP_KEY` in this repository are sample values. Change them before using this anywhere real.
