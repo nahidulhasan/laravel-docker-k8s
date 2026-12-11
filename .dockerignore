@@ -11,3 +11,7 @@ docker-compose.yml.example
 .DS_Store
 
 storage/logs/*.log
+
+vendor
+node_modules
+deploy/compose.env

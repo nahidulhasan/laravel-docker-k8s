@@ -1,9 +1,11 @@
-docker build . -f ./deploy/dockerfile -t laravel:v4
+docker build . -f ./deploy/dockerfile -t laravel:v5
 
-docker tag laravel:v4 docker.io/nahid35/laravel:v4
+docker tag laravel:v5 docker.io/nahid35/laravel:v5
 
-docker push docker.io/nahid35/laravel:v4
+docker push docker.io/nahid35/laravel:v5
 
+
+kubectl apply -f mysql-deployment.yaml
 
 kubectl apply -f deploy/app/secret.yml
 

@@ -13,9 +13,18 @@ spec:
       labels:
         app: laravel-app
     spec:
+      # Creates the database tables before the app starts. Retries until MySQL is ready.
+      initContainers:
+      - name: migrate
+        image: docker.io/nahid35/laravel:v5
+        command: ["sh", "-c", "until php artisan migrate --force; do sleep 3; done"]
+        volumeMounts:
+        - name: app-secret
+          mountPath: "/var/www/html/secret"
+          readOnly: true
       containers:
       - name: laravel-app
-        image: docker.io/nahid35/laravel:v4
+        image: docker.io/nahid35/laravel:v5
         volumeMounts:
         - name: app-secret
           mountPath: "/var/www/html/secret"
@@ -24,6 +33,10 @@ spec:
         - containerPort: 80
           name: pathao-port
           protocol: TCP
+        readinessProbe:
+          httpGet:
+            path: /login
+            port: pathao-port
       volumes:
       - name: app-secret
         secret:
