@@ -2,6 +2,8 @@
 
 # Laravel-docker-kubernetes
 
+Laravel 13, PHP 8.4 and MySQL 8.4.
+
 From here you will be able to know that how you will run your  Laravel project using Docker and how you will deploy using Kubernetes(minikube) 
 
 ### Run the project using docker
@@ -40,7 +42,7 @@ docker run --rm laravel:test
 At first build image running the command:
 
 ```sh
-docker build . -f ./deploy/dockerfile -t laravel:v5
+docker build . -f ./deploy/dockerfile -t laravel:v6
 
 ```
 
@@ -51,15 +53,15 @@ Now login in docker hub. Running the command be sure that you have created an ac
  docker login
  ```
 
-Now run the following command for Pushing image in docker registry.In the command nahid35 is my docker id and laravel is repository name and v5 is tag name.
+Now run the following command for Pushing image in docker registry.In the command nahid35 is my docker id and laravel is repository name and v6 is tag name.
 Modify command according to your docker id, repository name and tag name.
 
 ```
-docker tag laravel:v5 docker.io/nahid35/laravel:v5
+docker tag laravel:v6 docker.io/nahid35/laravel:v6
 ```
 
 ```
-docker push docker.io/nahid35/laravel:v5
+docker push docker.io/nahid35/laravel:v6
 ```
 
 Now run minikube. Running the commands be sure that you have installed minikube.

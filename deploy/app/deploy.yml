@@ -16,7 +16,7 @@ spec:
       # Creates the database tables before the app starts. Retries until MySQL is ready.
       initContainers:
       - name: migrate
-        image: docker.io/nahid35/laravel:v5
+        image: docker.io/nahid35/laravel:v6
         command: ["sh", "-c", "until php artisan migrate --force; do sleep 3; done"]
         volumeMounts:
         - name: app-secret
@@ -24,7 +24,7 @@ spec:
           readOnly: true
       containers:
       - name: laravel-app
-        image: docker.io/nahid35/laravel:v5
+        image: docker.io/nahid35/laravel:v6
         volumeMounts:
         - name: app-secret
           mountPath: "/var/www/html/secret"

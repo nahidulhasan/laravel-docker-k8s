@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: deploy/dockerfile
-    image: laravel:v5
+    image: laravel:v6
     ports:
       - 8083:80
     volumes:
@@ -18,7 +18,7 @@ services:
     build:
       context: .
       dockerfile: deploy/dockerfile
-    image: laravel:v5
+    image: laravel:v6
     entrypoint: ["sh", "-c", "until php artisan migrate --force; do sleep 3; done"]
     volumes:
       - ./deploy/compose.env:/var/www/html/secret/.env:ro
@@ -26,14 +26,14 @@ services:
       - database
 
   database:
-    image: mysql:5.7
+    image: mysql:8.4
     environment:
       - "MYSQL_ROOT_PASSWORD=common404"
       - "MYSQL_DATABASE=laravel"
     volumes:
-      - mysql-data:/var/lib/mysql
+      - mysql84-data:/var/lib/mysql
     ports:
       - "33065:3306"
 
 volumes:
-  mysql-data:
+  mysql84-data:
