@@ -30,7 +30,7 @@ spec:
           readOnly: true
         ports:
         - containerPort: 80
-          name: pathao-port
+          name: http
           protocol: TCP
         # The autoscaler measures CPU use against the request below
         resources:
@@ -43,7 +43,7 @@ spec:
         readinessProbe:
           httpGet:
             path: /login
-            port: pathao-port
+            port: http
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3

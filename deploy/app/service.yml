@@ -5,9 +5,9 @@ metadata:
   #namespace: laravel
 spec:
   ports:
-  - name: pat-api-port
+  - name: http
     port: 80
-    targetPort: pathao-port
+    targetPort: http
   selector:
     app: laravel-app
   type: LoadBalancer
