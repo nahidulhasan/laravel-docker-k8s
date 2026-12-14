@@ -17,3 +17,4 @@ node_modules
 deploy/compose.env
 bootstrap/cache/*.php
 .phpunit.result.cache
+loadtest

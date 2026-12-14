@@ -19,6 +19,7 @@ Use it to learn the full path from source code to a running cluster: **build →
 - [Deploy to Kubernetes](#deploy-to-kubernetes)
 - [Publish your own image](#publish-your-own-image)
 - [Running the tests](#running-the-tests)
+- [Load testing and autoscaling](#load-testing-and-autoscaling)
 - [Configuration](#configuration)
 - [Project structure](#project-structure)
 - [Troubleshooting](#troubleshooting)
@@ -31,6 +32,7 @@ Use it to learn the full path from source code to a running cluster: **build →
 - Password reset (emails are written to the log by default)
 - Dashboard with account details and the number of registered users
 - Database migrations that run automatically on startup
+- Automatic scaling on Kubernetes from 2 to 5 replicas, with a k6 load test to prove it
 - Automated feature tests
 
 ## Architecture
@@ -102,6 +104,7 @@ These steps use the prebuilt image [`nahid35/laravel:v6`](https://hub.docker.com
 
 ```sh
 minikube start
+minikube addons enable metrics-server   # needed for autoscaling
 alias kubectl="minikube kubectl --"   # skip if you already have kubectl
 ```
 
@@ -117,6 +120,7 @@ kubectl apply -f mysql-deployment.yaml
 kubectl apply -f deploy/app/secret.yml
 kubectl apply -f deploy/app/deploy.yml
 kubectl apply -f deploy/app/service.yml
+kubectl apply -f deploy/app/hpa.yml
 ```
 
 **4. Wait until it's ready**
@@ -144,6 +148,7 @@ This opens the app in your browser. Add `--url` to print the address instead.
 | View application logs | `kubectl logs -f deploy/laravel` |
 | View migration logs | `kubectl logs deploy/laravel -c migrate` |
 | Restart the app | `kubectl rollout restart deploy/laravel` |
+| Watch autoscaling | `kubectl get hpa laravel --watch` |
 | Roll back the last release | `kubectl rollout undo deploy/laravel` |
 | Open the Kubernetes dashboard | `minikube dashboard` |
 
@@ -152,7 +157,7 @@ This opens the app in your browser. Add `--url` to print the address instead.
 This also deletes the database.
 
 ```sh
-kubectl delete -f deploy/app/service.yml -f deploy/app/deploy.yml -f deploy/app/secret.yml -f mysql-deployment.yaml
+kubectl delete -f deploy/app/hpa.yml -f deploy/app/service.yml -f deploy/app/deploy.yml -f deploy/app/secret.yml -f mysql-deployment.yaml
 ```
 
 ## Publish your own image
@@ -199,6 +204,51 @@ docker run --rm laravel:test
 
 The tests use an in-memory SQLite database, so MySQL doesn't need to be running.
 
+## Load testing and autoscaling
+
+The app starts with 2 replicas. A [HorizontalPodAutoscaler](deploy/app/hpa.yml) adds replicas when their average CPU use passes 50% of the requested CPU, up to **5**, and removes them again when the load drops. The load test uses [k6](https://k6.io), which runs from Docker, so there is nothing to install.
+
+The test ([loadtest/login.js](loadtest/login.js)) registers one user, then simulated visitors repeatedly log in, open the dashboard and log out. Logging in is CPU-heavy because of password hashing, which is what triggers scaling.
+
+**1. Start watching the replicas** (terminal 1)
+
+```sh
+kubectl get hpa laravel --watch
+```
+
+**2. Run the test** (terminal 2, takes about 5 minutes)
+
+```sh
+docker run --rm -i --network host \
+  -e BASE_URL=$(minikube service laravel-api --url) \
+  -e MAX_VUS=40 \
+  -v "$PWD/loadtest:/scripts:ro" \
+  grafana/k6 run /scripts/login.js
+```
+
+`MAX_VUS` is the peak number of simulated visitors. Raise it for more load.
+
+**3. What you should see**
+
+- `REPLICAS` goes from `2` to `5` within about a minute or two of the load building up.
+- k6 ends with `✓` on every check and threshold.
+- About 2 minutes after the test ends, `REPLICAS` returns to `2`.
+
+You can also watch the pods themselves:
+
+```sh
+kubectl get pods --watch
+kubectl top pods
+```
+
+**Good to know**
+
+- Sessions and cache are stored in MySQL, not in files. With several replicas, a user who logs in on one pod must still be recognised by the others.
+- k6 opens a new connection for every request (`noConnectionReuse`). Kubernetes balances new connections only, so reused connections would keep all the traffic on the original pods.
+- `--network host` only works on Linux. On macOS or Windows, [install k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) and run `k6 run -e BASE_URL=$(minikube service laravel-api --url) loadtest/login.js` instead.
+- Every test run creates a user. The test is meant for this sample database, not for anything real.
+- The CPU limits (`deploy/app/deploy.yml`) and the autoscaler settings (`deploy/app/hpa.yml`) are small on purpose so scaling is easy to see on a laptop.
+
 ## Configuration
 
 Settings are ordinary Laravel environment variables, mounted into the container as a `.env` file.
@@ -235,7 +285,8 @@ If you change the database password, change it in the database definition too: `
 │   ├── deploy.conf         # Nginx configuration
 │   ├── run                 # Container startup script
 │   ├── compose.env         # Settings for Docker Compose
-│   └── app/                # Kubernetes Deployment, Service and Secret
+│   └── app/                # Kubernetes Deployment, Service, Secret and autoscaler
+├── loadtest/login.js       # k6 load test
 ├── docker-compose.yml      # Local environment
 └── mysql-deployment.yaml   # MySQL on Kubernetes
 ```
@@ -246,6 +297,7 @@ If you change the database password, change it in the database definition too: `
 |---|---|
 | Port `8083` or `33065` is already in use | Change the left-hand number under `ports:` in `docker-compose.yml` |
 | Pod shows `ImagePullBackOff` | Check the image name and tag in `deploy/app/deploy.yml`, and that you pushed it. For a private repository, create a pull secret named `regsecret` |
+| `kubectl get hpa` shows `<unknown>` for CPU | Run `minikube addons enable metrics-server` and wait a minute |
 | Pod stays in `Init:0/1` | It's waiting for the database. Check `kubectl get pods` and `kubectl logs deploy/laravel -c migrate` |
 | Error 500 | Check the logs. Set `APP_DEBUG=true` temporarily for details |
 | Password reset email never arrives | Expected with `MAIL_MAILER=log`. Find the reset link in the application logs |

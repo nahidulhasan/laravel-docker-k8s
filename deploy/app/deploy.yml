@@ -4,7 +4,6 @@ metadata:
   name: laravel
   #namespace: laravel
 spec:
-  replicas: 1
   selector:
     matchLabels:
       app: laravel-app
@@ -33,10 +32,21 @@ spec:
         - containerPort: 80
           name: pathao-port
           protocol: TCP
+        # The autoscaler measures CPU use against the request below
+        resources:
+          requests:
+            cpu: 200m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
         readinessProbe:
           httpGet:
             path: /login
             port: pathao-port
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
       volumes:
       - name: app-secret
         secret:
