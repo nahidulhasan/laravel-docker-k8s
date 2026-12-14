@@ -51,5 +51,3 @@ spec:
       - name: app-secret
         secret:
           secretName: laravel-app-secret
-      imagePullSecrets:
-      - name: regsecret
